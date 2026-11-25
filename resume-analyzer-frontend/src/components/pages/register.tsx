@@ -1,6 +1,5 @@
+
 import { useState, type FormEvent } from "react";
-import { FcGoogle } from "react-icons/fc";
-import { FaGithub } from "react-icons/fa";
 import { useNavigate, Link } from "react-router-dom";
 import "./register.css";
 
@@ -23,7 +22,6 @@ function Register() {
 
     setError("");
 
-  
     if (password !== confirmPassword) {
       setError("Passwords do not match");
       return;
@@ -57,6 +55,7 @@ function Register() {
       alert("Account created successfully!");
 
       navigate("/login");
+
     } catch {
       setError("Unable to connect to server");
     } finally {
@@ -90,7 +89,6 @@ function Register() {
 
             <div className="feature">
               <div className="feature-icon">▥</div>
-
               <div>
                 <h3>ATS Score</h3>
                 <p>
@@ -102,7 +100,6 @@ function Register() {
 
             <div className="feature">
               <div className="feature-icon">☆</div>
-
               <div>
                 <h3>Skill Analysis</h3>
                 <p>
@@ -113,7 +110,6 @@ function Register() {
 
             <div className="feature">
               <div className="feature-icon">▣</div>
-
               <div>
                 <h3>Job Matching</h3>
                 <p>
@@ -124,7 +120,6 @@ function Register() {
 
             <div className="feature">
               <div className="feature-icon">♧</div>
-
               <div>
                 <h3>Smart Suggestions</h3>
                 <p>
@@ -139,8 +134,6 @@ function Register() {
 
       </div>
 
-
-     
       <div className="register-right">
 
         <div className="register-box">
@@ -171,7 +164,6 @@ function Register() {
               />
             </div>
 
-   
             <div className="register-form-group">
               <label htmlFor="email">
                 Email
@@ -187,7 +179,6 @@ function Register() {
               />
             </div>
 
-           
             <div className="register-form-group">
               <label htmlFor="password">
                 Password
@@ -217,7 +208,6 @@ function Register() {
               </div>
             </div>
 
-       
             <div className="register-form-group">
               <label htmlFor="confirmPassword">
                 Confirm Password
@@ -255,54 +245,24 @@ function Register() {
               </div>
             </div>
 
-         
             {error && (
               <p className="register-error">
                 {error}
               </p>
             )}
 
-        
             <button
               type="submit"
               className="register-button"
               disabled={loading}
             >
-              {loading
-                ? "Creating Account..."
-                : "Create Account"}
+              {loading ? "Creating Account..." : "Create Account"}
             </button>
 
           </form>
 
-          <div className="register-divider">
-            <span>OR</span>
-          </div>
-
-   
-          <div className="register-social-buttons">
-
-            <button
-              type="button"
-              className="register-social-button"
-            >
-              <FcGoogle />
-              Google
-            </button>
-
-            <button
-              type="button"
-              className="register-social-button"
-            >
-              <FaGithub />
-              GitHub
-            </button>
-
-          </div>
-
           <p className="login-link">
             Already have an account?{" "}
-
             <Link to="/login">
               Login
             </Link>

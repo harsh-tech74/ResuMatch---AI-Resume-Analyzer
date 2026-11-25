@@ -1,8 +1,25 @@
-
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiPower } from "react-icons/fi";
+import { FiPower, FiTrash2 } from "react-icons/fi";
 import "./dashboard.css";
+
+type ATSResult = {
+    atsScore: number;
+    breakdown: {
+        skills: {
+            matched: number;
+            total: number;
+        };
+        keywords: {
+            matched: number;
+            total: number;
+        };
+    };
+    matchedSkills: string[];
+    missingSkills: string[];
+    matchedKeywords: string[];
+    missingKeywords: string[];
+};
 
 type User = {
     name: string;
@@ -19,7 +36,7 @@ type Resume = {
     updatedAt: string;
 };
 
-type Section = "dashboard" | "resumes" | "history";
+type Section = "dashboard" | "resumes" | "history" | "analysis";
 
 type ResumeAnalysis = {
     overallScore: number;
@@ -37,13 +54,12 @@ type ApiResponse = {
     user?: User;
     resumes?: Resume[];
     analysis?: ResumeAnalysis;
+    atsResult?: ATSResult;
 };
 
 const API_URL = "http://localhost:5000/api";
 
-async function readJson(
-    response: Response
-): Promise<ApiResponse> {
+async function readJson(response: Response): Promise<ApiResponse> {
     try {
         return (await response.json()) as ApiResponse;
     } catch {
@@ -56,30 +72,30 @@ function Dashboard() {
 
     const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
-
-    const [activeSection, setActiveSection] =
-        useState<Section>("dashboard");
-
+    const [activeSection, setActiveSection] = useState<Section>("dashboard");
     const [showProfileMenu, setShowProfileMenu] = useState(false);
+    const [resumeToDelete, setResumeToDelete] = useState<string | null>(null);
+    const [deleteError, setDeleteError] = useState("");
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-
     const [openMenuId, setOpenMenuId] = useState<string | null>(null);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [uploading, setUploading] = useState(false);
     const [uploadMessage, setUploadMessage] = useState("");
-
     const [resumes, setResumes] = useState<Resume[]>([]);
-    const [deletingResumeId, setDeletingResumeId] =
-        useState<string | null>(null);
-
-    const [analyzingResumeId, setAnalyzingResumeId] =
-        useState<string | null>(null);
+    const [deletingResumeId, setDeletingResumeId] = useState<string | null>(null);
+    const [analyzingResumeId, setAnalyzingResumeId] = useState<string | null>(null);
     const [analysisError, setAnalysisError] = useState("");
-    const [selectedAnalysis, setSelectedAnalysis] =
-        useState<ResumeAnalysis | null>(null);
+    const [selectedAnalysis, setSelectedAnalysis] = useState<ResumeAnalysis | null>(null);
     const [analysisResumeName, setAnalysisResumeName] = useState("");
+    const [latestScore, setLatestScore] = useState<number | null>(null);
+    const [analysisCount, setAnalysisCount] = useState(0);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const [jobDescription, setJobDescription] = useState("");
+    const [selectedResumeForAnalysis, setSelectedResumeForAnalysis] =
+        useState<Resume | null>(null);
+    const [selectedATSResult, setSelectedATSResult] = useState<ATSResult | null>(null);
 
     // Load the logged-in user's profile and resumes.
     useEffect(() => {
@@ -98,14 +114,12 @@ function Dashboard() {
                     Authorization: `Bearer ${token}`,
                 };
 
-                const [profileResponse, resumesResponse] =
-                    await Promise.all([
-                        fetch(`${API_URL}/user/profile`, { headers }),
-                        fetch(`${API_URL}/resume`, { headers }),
-                    ]);
+                const [profileResponse, resumesResponse] = await Promise.all([
+                    fetch(`${API_URL}/user/profile`, { headers }),
+                    fetch(`${API_URL}/resume`, { headers }),
+                ]);
 
                 const profileData = await readJson(profileResponse);
-
                 if (cancelled) return;
 
                 if (!profileResponse.ok) {
@@ -118,14 +132,11 @@ function Dashboard() {
                 setUser(profileData.user ?? null);
 
                 const resumesData = await readJson(resumesResponse);
-
                 if (cancelled) return;
 
                 if (resumesResponse.ok) {
                     setResumes(
-                        Array.isArray(resumesData.resumes)
-                            ? resumesData.resumes
-                            : []
+                        Array.isArray(resumesData.resumes) ? resumesData.resumes : []
                     );
                 } else {
                     console.error(
@@ -153,14 +164,7 @@ function Dashboard() {
 
     // Validate the selected resume.
     const validateFile = (file: File): string | null => {
-        const allowedExtensions = [
-            ".pdf",
-            ".docx",
-            ".jpg",
-            ".jpeg",
-            ".png",
-        ];
-
+        const allowedExtensions = [".pdf", ".docx", ".jpg", ".jpeg", ".png"];
         const fileName = file.name.toLowerCase();
 
         const isAllowed = allowedExtensions.some((extension) =>
@@ -182,11 +186,16 @@ function Dashboard() {
         return null;
     };
 
-    // Log out the user.
-    const handleLogout = () => {
+    // Clear stored credentials and go to the login page.
+    const forceLogin = () => {
         localStorage.removeItem("token");
         localStorage.removeItem("user");
         navigate("/login", { replace: true });
+    };
+
+    // Log out the user.
+    const handleLogout = () => {
+        forceLogin();
     };
 
     // Open a resume.
@@ -194,8 +203,7 @@ function Dashboard() {
         const token = localStorage.getItem("token");
 
         if (!token) {
-            localStorage.removeItem("user");
-            navigate("/login", { replace: true });
+            forceLogin();
             return;
         }
 
@@ -210,9 +218,7 @@ function Dashboard() {
             );
 
             if (response.status === 401 || response.status === 403) {
-                localStorage.removeItem("token");
-                localStorage.removeItem("user");
-                navigate("/login", { replace: true });
+                forceLogin();
                 return;
             }
 
@@ -226,9 +232,7 @@ function Dashboard() {
 
             if (!newTab) {
                 URL.revokeObjectURL(fileUrl);
-                throw new Error(
-                    "Popup blocked. Please allow popups and try again."
-                );
+                throw new Error("Popup blocked. Please allow popups and try again.");
             }
 
             newTab.opener = null;
@@ -238,7 +242,6 @@ function Dashboard() {
             }, 60000);
         } catch (error) {
             console.error("View resume error:", error);
-
             window.alert(
                 error instanceof Error
                     ? error.message
@@ -251,22 +254,16 @@ function Dashboard() {
     const handleDeleteResume = async (resumeId: string) => {
         if (deletingResumeId !== null) return;
 
-        const confirmed = window.confirm(
-            "Are you sure you want to delete this resume? This action cannot be undone."
-        );
-
-        if (!confirmed) return;
-
         const token = localStorage.getItem("token");
 
         if (!token) {
-            localStorage.removeItem("user");
-            navigate("/login", { replace: true });
+            forceLogin();
             return;
         }
 
         try {
             setDeletingResumeId(resumeId);
+            setDeleteError("");
 
             const response = await fetch(
                 `${API_URL}/resume/${encodeURIComponent(resumeId)}`,
@@ -281,9 +278,7 @@ function Dashboard() {
             const data = await readJson(response);
 
             if (response.status === 401 || response.status === 403) {
-                localStorage.removeItem("token");
-                localStorage.removeItem("user");
-                navigate("/login", { replace: true });
+                forceLogin();
                 return;
             }
 
@@ -298,22 +293,26 @@ function Dashboard() {
                 currentResumes.filter((resume) => resume._id !== resumeId)
             );
 
-            if (selectedAnalysis && analysisResumeName) {
-                const deletedResume = resumes.find(
-                    (resume) => resume._id === resumeId
-                );
-
-                if (deletedResume?.fileName === analysisResumeName) {
-                    setSelectedAnalysis(null);
-                    setAnalysisResumeName("");
+            // If the deleted resume is the one being analyzed, clear that state.
+            if (selectedResumeForAnalysis?._id === resumeId) {
+                setSelectedResumeForAnalysis(null);
+                setSelectedAnalysis(null);
+                setSelectedATSResult(null);
+                setAnalysisResumeName("");
+                setAnalysisError("");
+                setJobDescription("");
+                setLatestScore(null);
+                if (activeSection === "analysis") {
+                    setActiveSection("resumes");
                 }
             }
 
             setUploadMessage("");
+            setResumeToDelete(null);
+            setDeleteError("");
         } catch (error) {
             console.error("Delete resume error:", error);
-
-            window.alert(
+            setDeleteError(
                 error instanceof Error
                     ? error.message
                     : "Something went wrong while deleting the resume."
@@ -333,7 +332,6 @@ function Dashboard() {
         }
 
         const validationError = validateFile(selectedFile);
-
         if (validationError) {
             setUploadMessage(validationError);
             return;
@@ -342,8 +340,7 @@ function Dashboard() {
         const token = localStorage.getItem("token");
 
         if (!token) {
-            localStorage.removeItem("user");
-            navigate("/login", { replace: true });
+            forceLogin();
             return;
         }
 
@@ -354,26 +351,18 @@ function Dashboard() {
             const formData = new FormData();
             formData.append("resume", selectedFile);
 
-            const uploadResponse = await fetch(
-                `${API_URL}/resume/upload`,
-                {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                    body: formData,
-                }
-            );
+            const uploadResponse = await fetch(`${API_URL}/resume/upload`, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+                body: formData,
+            });
 
             const uploadData = await readJson(uploadResponse);
 
-            if (
-                uploadResponse.status === 401 ||
-                uploadResponse.status === 403
-            ) {
-                localStorage.removeItem("token");
-                localStorage.removeItem("user");
-                navigate("/login", { replace: true });
+            if (uploadResponse.status === 401 || uploadResponse.status === 403) {
+                forceLogin();
                 return;
             }
 
@@ -406,16 +395,10 @@ function Dashboard() {
                 );
             }
 
-            setResumes(
-                Array.isArray(listData.resumes)
-                    ? listData.resumes
-                    : []
-            );
-
+            setResumes(Array.isArray(listData.resumes) ? listData.resumes : []);
             setUploadMessage("Resume uploaded successfully!");
         } catch (error) {
             console.error("Resume upload error:", error);
-
             setUploadMessage(
                 error instanceof Error
                     ? error.message
@@ -426,45 +409,76 @@ function Dashboard() {
         }
     };
 
-    // Request an AI analysis for a resume.
-    const handleAnalyzeResume = async (resume: Resume) => {
+    // Select a resume and prepare the analysis form.
+    const handleAnalyzeResume = (resume: Resume) => {
         const token = localStorage.getItem("token");
 
         if (!token) {
-            localStorage.removeItem("user");
-            navigate("/login", { replace: true });
+            forceLogin();
+            return;
+        }
+
+        setAnalysisError("");
+        setSelectedAnalysis(null);
+        setSelectedATSResult(null);
+        setJobDescription("");
+        setSelectedResumeForAnalysis(resume);
+        setAnalysisResumeName(resume.fileName);
+        setAnalyzingResumeId(null);
+        setActiveSection("analysis");
+    };
+
+    // Run AI analysis and job-description-based ATS matching.
+    const runResumeAnalysis = async () => {
+        if (analyzingResumeId !== null) return;
+
+        if (!selectedResumeForAnalysis) {
+            setAnalysisError("Please select a resume first.");
+            return;
+        }
+
+        if (!jobDescription.trim()) {
+            setAnalysisError("Please paste the job description first.");
+            return;
+        }
+
+        const token = localStorage.getItem("token");
+
+        if (!token) {
+            forceLogin();
             return;
         }
 
         try {
-            setAnalyzingResumeId(resume._id);
+            setAnalyzingResumeId(selectedResumeForAnalysis._id);
             setAnalysisError("");
             setSelectedAnalysis(null);
-            setAnalysisResumeName(resume.fileName);
+            setSelectedATSResult(null);
 
             const response = await fetch(
-                `${API_URL}/resume/${encodeURIComponent(resume._id)}/analyze`,
+                `${API_URL}/resume/${encodeURIComponent(
+                    selectedResumeForAnalysis._id
+                )}/analyze`,
                 {
                     method: "POST",
                     headers: {
                         Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
                     },
+                    body: JSON.stringify({ jobDescription }),
                 }
             );
 
             const data = await readJson(response);
 
             if (response.status === 401 || response.status === 403) {
-                localStorage.removeItem("token");
-                localStorage.removeItem("user");
-                navigate("/login", { replace: true });
+                forceLogin();
                 return;
             }
 
             if (!response.ok) {
                 throw new Error(
-                    data.message ||
-                    `Analysis failed. Status: ${response.status}`
+                    data.message || `Analysis failed. Status: ${response.status}`
                 );
             }
 
@@ -474,10 +488,18 @@ function Dashboard() {
                 );
             }
 
+            if (!data.atsResult) {
+                throw new Error(
+                    "The server response did not contain ATS results. Check the backend ATS integration."
+                );
+            }
+
             setSelectedAnalysis(data.analysis);
+            setSelectedATSResult(data.atsResult);
+            setLatestScore(data.analysis.overallScore);
+            setAnalysisCount((count) => count + 1);
         } catch (error) {
             console.error("Resume analysis error:", error);
-
             setAnalysisError(
                 error instanceof Error
                     ? error.message
@@ -502,8 +524,7 @@ function Dashboard() {
                 <nav className="dashboard-nav">
                     <a
                         href="#dashboard"
-                        className={`nav-item ${activeSection === "dashboard" ? "active" : ""
-                            }`}
+                        className={`nav-item ${activeSection === "dashboard" ? "active" : ""}`}
                         onClick={(event) => {
                             event.preventDefault();
                             setActiveSection("dashboard");
@@ -516,7 +537,9 @@ function Dashboard() {
 
                     <a
                         href="#my-resumes"
-                        className={`nav-item ${activeSection === "resumes" ? "active" : ""
+                        className={`nav-item ${activeSection === "resumes" || activeSection === "analysis"
+                                ? "active"
+                                : ""
                             }`}
                         onClick={(event) => {
                             event.preventDefault();
@@ -530,8 +553,7 @@ function Dashboard() {
 
                     <a
                         href="#analysis-history"
-                        className={`nav-item ${activeSection === "history" ? "active" : ""
-                            }`}
+                        className={`nav-item ${activeSection === "history" ? "active" : ""}`}
                         onClick={(event) => {
                             event.preventDefault();
                             setActiveSection("history");
@@ -552,7 +574,9 @@ function Dashboard() {
                                 ? "Dashboard"
                                 : activeSection === "resumes"
                                     ? "My Resumes"
-                                    : "Analysis History"}
+                                    : activeSection === "analysis"
+                                        ? "Resume Analysis"
+                                        : "Analysis History"}
                         </h1>
 
                         <p>
@@ -560,7 +584,9 @@ function Dashboard() {
                                 ? "Manage your resumes and track your progress."
                                 : activeSection === "resumes"
                                     ? "View and manage your uploaded resumes."
-                                    : "Review your previous resume analyses."}
+                                    : activeSection === "analysis"
+                                        ? "Understand your resume and discover ways to improve it."
+                                        : "Review your previous resume analyses."}
                         </p>
                     </div>
 
@@ -570,9 +596,7 @@ function Dashboard() {
                         <button
                             type="button"
                             className="profile-trigger"
-                            onClick={() =>
-                                setShowProfileMenu((previous) => !previous)
-                            }
+                            onClick={() => setShowProfileMenu((previous) => !previous)}
                         >
                             <div className="profile-avatar">
                                 {user?.name?.charAt(0).toUpperCase() || "U"}
@@ -625,18 +649,13 @@ function Dashboard() {
                         <div className="logout-modal">
                             <h2>Are you sure you want to logout?</h2>
 
-                            <p>
-                                You will need to login again to access your
-                                account.
-                            </p>
+                            <p>You will need to login again to access your account.</p>
 
                             <div className="logout-actions">
                                 <button
                                     type="button"
                                     className="cancel-button"
-                                    onClick={() =>
-                                        setShowLogoutConfirm(false)
-                                    }
+                                    onClick={() => setShowLogoutConfirm(false)}
                                 >
                                     Cancel
                                 </button>
@@ -657,31 +676,29 @@ function Dashboard() {
                 {activeSection === "dashboard" && (
                     <>
                         <section className="welcome-section">
-                            <h2>
-                                Welcome back, {user?.name || "User"} 👋
-                            </h2>
+                            <h2>Welcome back, {user?.name || "User"} 👋</h2>
 
                             <p>
-                                Upload your resume and get AI-powered insights
-                                to improve it.
+                                Upload your resume and get AI-powered insights to improve
+                                it.
                             </p>
                         </section>
 
                         <div className="stats-container">
                             <div className="stat-card">
                                 <div className="stat-icon">📊</div>
+
                                 <div>
                                     <p>Latest Resume Score</p>
                                     <h3>
-                                        {selectedAnalysis
-                                            ? `${selectedAnalysis.overallScore}/100`
-                                            : "--"}
+                                        {latestScore !== null ? `${latestScore}/100` : "--"}
                                     </h3>
                                 </div>
                             </div>
 
                             <div className="stat-card">
                                 <div className="stat-icon">📄</div>
+
                                 <div>
                                     <p>Resumes</p>
                                     <h3>{resumes.length}</h3>
@@ -690,9 +707,10 @@ function Dashboard() {
 
                             <div className="stat-card">
                                 <div className="stat-icon">🔍</div>
+
                                 <div>
                                     <p>Analyses this session</p>
-                                    <h3>{selectedAnalysis ? 1 : 0}</h3>
+                                    <h3>{analysisCount}</h3>
                                 </div>
                             </div>
                         </div>
@@ -700,9 +718,7 @@ function Dashboard() {
                         <section className="upload-section">
                             <h2>Upload Your Resume</h2>
 
-                            <p>
-                                Select your resume to start the analysis.
-                            </p>
+                            <p>Select your resume to start the analysis.</p>
 
                             <input
                                 ref={fileInputRef}
@@ -710,8 +726,7 @@ function Dashboard() {
                                 accept=".pdf,.docx,.jpg,.jpeg,.png"
                                 disabled={uploading}
                                 onChange={(event) => {
-                                    const file =
-                                        event.target.files?.[0] ?? null;
+                                    const file = event.target.files?.[0] ?? null;
 
                                     setSelectedFile(file);
                                     setUploadMessage("");
@@ -729,13 +744,10 @@ function Dashboard() {
                             {selectedFile && (
                                 <div className="selected-file">
                                     <p>File: {selectedFile.name}</p>
+
                                     <p>
                                         Size:{" "}
-                                        {(
-                                            selectedFile.size /
-                                            (1024 * 1024)
-                                        ).toFixed(2)}{" "}
-                                        MB
+                                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
                                     </p>
                                 </div>
                             )}
@@ -745,9 +757,7 @@ function Dashboard() {
                                 onClick={handleUpload}
                                 disabled={uploading}
                             >
-                                {uploading
-                                    ? "Uploading..."
-                                    : "Upload Resume"}
+                                {uploading ? "Uploading..." : "Upload Resume"}
                             </button>
 
                             {uploadMessage && (
@@ -769,18 +779,13 @@ function Dashboard() {
                         ) : (
                             <div className="resume-list">
                                 {resumes.map((resume) => (
-                                    <div
-                                        className="resume-card"
-                                        key={resume._id}
-                                    >
+                                    <div className="resume-card" key={resume._id}>
                                         <div>
                                             <h3>{resume.fileName}</h3>
                                             <p>{resume.fileType}</p>
                                             <p>
                                                 Uploaded:{" "}
-                                                {new Date(
-                                                    resume.createdAt
-                                                ).toLocaleDateString()}
+                                                {new Date(resume.createdAt).toLocaleDateString()}
                                             </p>
                                         </div>
 
@@ -789,14 +794,10 @@ function Dashboard() {
                                                 type="button"
                                                 className="resume-menu-button"
                                                 aria-label={`Options for ${resume.fileName}`}
-                                                aria-expanded={
-                                                    openMenuId === resume._id
-                                                }
+                                                aria-expanded={openMenuId === resume._id}
                                                 onClick={() =>
                                                     setOpenMenuId((current) =>
-                                                        current === resume._id
-                                                            ? null
-                                                            : resume._id
+                                                        current === resume._id ? null : resume._id
                                                     )
                                                 }
                                             >
@@ -809,9 +810,7 @@ function Dashboard() {
                                                         type="button"
                                                         onClick={() => {
                                                             setOpenMenuId(null);
-                                                            void handleViewResume(
-                                                                resume._id
-                                                            );
+                                                            void handleViewResume(resume._id);
                                                         }}
                                                     >
                                                         View Resume
@@ -819,38 +818,27 @@ function Dashboard() {
 
                                                     <button
                                                         type="button"
-                                                        disabled={
-                                                            analyzingResumeId !==
-                                                            null
-                                                        }
+                                                        disabled={analyzingResumeId !== null}
                                                         onClick={() => {
                                                             setOpenMenuId(null);
-                                                            void handleAnalyzeResume(
-                                                                resume
-                                                            );
+                                                            handleAnalyzeResume(resume);
                                                         }}
                                                     >
-                                                        {analyzingResumeId ===
-                                                            resume._id
+                                                        {analyzingResumeId === resume._id
                                                             ? "Analyzing..."
                                                             : "Analyze Resume"}
                                                     </button>
 
                                                     <button
                                                         type="button"
-                                                        disabled={
-                                                            deletingResumeId !==
-                                                            null
-                                                        }
+                                                        disabled={deletingResumeId !== null}
                                                         onClick={() => {
+                                                            setDeleteError("");
+                                                            setResumeToDelete(resume._id);
                                                             setOpenMenuId(null);
-                                                            void handleDeleteResume(
-                                                                resume._id
-                                                            );
                                                         }}
                                                     >
-                                                        {deletingResumeId ===
-                                                            resume._id
+                                                        {deletingResumeId === resume._id
                                                             ? "Deleting..."
                                                             : "Delete Resume"}
                                                     </button>
@@ -868,48 +856,68 @@ function Dashboard() {
                 {activeSection === "history" && (
                     <section className="recent-section">
                         <h2>Analysis History</h2>
-                        <p>
-                            Persistent analysis history has not been
-                            implemented yet.
-                        </p>
+
+                        <p>Persistent analysis history has not been implemented yet.</p>
                     </section>
                 )}
+
+                {/* Job description input */}
+                {activeSection === "analysis" &&
+                    selectedResumeForAnalysis &&
+                    !selectedAnalysis &&
+                    !analyzingResumeId && (
+                        <section className="analysis-input-section">
+                            <h2>Job Description</h2>
+
+                            <p>
+                                Add the job description to calculate how closely your resume
+                                matches the role.
+                            </p>
+
+                            <textarea
+                                value={jobDescription}
+                                onChange={(event) => setJobDescription(event.target.value)}
+                                placeholder="Paste the complete job description here..."
+                                rows={8}
+                                disabled={analyzingResumeId !== null}
+                            />
+
+                            <button
+                                type="button"
+                                onClick={runResumeAnalysis}
+                                disabled={analyzingResumeId !== null || !jobDescription.trim()}
+                            >
+                                Analyze Resume
+                            </button>
+                        </section>
+                    )}
 
                 {/* Analysis loading and error messages */}
-                {analyzingResumeId && (
+                {activeSection === "analysis" && analyzingResumeId && (
                     <section className="analysis-status" role="status">
                         <h2>Analyzing your resume...</h2>
+
                         <p>
-                            Please wait while the AI reviews your resume.
-                            This may take a little time.
+                            Please wait while the AI reviews your resume. This may take a
+                            little time.
                         </p>
                     </section>
                 )}
 
-                {analysisError && (
+                {activeSection === "analysis" && analysisError && (
                     <section className="analysis-error" role="alert">
                         <h2>Analysis unavailable</h2>
+
                         <p>{analysisError}</p>
+
                         <p>
-                            If the AI service is temporarily unavailable,
-                            wait a little before trying again.
+                            If the AI service is temporarily unavailable, wait a little
+                            before trying again.
                         </p>
+
                         <button
                             type="button"
-                            onClick={() => {
-                                const resume = resumes.find(
-                                    (item) =>
-                                        item.fileName === analysisResumeName
-                                );
-
-                                if (resume) {
-                                    void handleAnalyzeResume(resume);
-                                } else {
-                                    setAnalysisError(
-                                        "Select the resume from My Resumes and try again."
-                                    );
-                                }
-                            }}
+                            onClick={runResumeAnalysis}
                             disabled={analyzingResumeId !== null}
                         >
                             Try Again
@@ -918,7 +926,7 @@ function Dashboard() {
                 )}
 
                 {/* Analysis results */}
-                {selectedAnalysis && (
+                {activeSection === "analysis" && selectedAnalysis && (
                     <section className="analysis-results">
                         <div className="analysis-results-header">
                             <div>
@@ -930,30 +938,115 @@ function Dashboard() {
                                 type="button"
                                 onClick={() => {
                                     setSelectedAnalysis(null);
+                                    setSelectedATSResult(null);
+                                    setSelectedResumeForAnalysis(null);
+                                    setAnalysisResumeName("");
+                                    setJobDescription("");
                                     setAnalysisError("");
+                                    setActiveSection("resumes");
                                 }}
                             >
                                 Close Results
                             </button>
                         </div>
 
+                        {selectedATSResult && (
+                            <section className="ats-results-card">
+                                <h2>ATS Job Match Score</h2>
+
+                                <div className="ats-score">
+                                    <strong>{selectedATSResult.atsScore}/100</strong>
+                                    <span>Match with the provided job description</span>
+                                </div>
+
+                                <div className="ats-breakdown">
+                                    <p>
+                                        Skills matched: {selectedATSResult.breakdown.skills.matched}/
+                                        {selectedATSResult.breakdown.skills.total}
+                                    </p>
+                                    <p>
+                                        Keywords matched:{" "}
+                                        {selectedATSResult.breakdown.keywords.matched}/
+                                        {selectedATSResult.breakdown.keywords.total}
+                                    </p>
+                                </div>
+
+                                <div className="ats-keywords">
+                                    <div>
+                                        <h3>Matched Skills</h3>
+                                        {selectedATSResult.matchedSkills?.length ? (
+                                            <ul>
+                                                {selectedATSResult.matchedSkills.map((item, index) => (
+                                                    <li key={`matched-skill-${index}`}>{item}</li>
+                                                ))}
+                                            </ul>
+                                        ) : (
+                                            <p>No matching skills found.</p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <h3>Missing Skills</h3>
+                                        {selectedATSResult.missingSkills?.length ? (
+                                            <ul>
+                                                {selectedATSResult.missingSkills.map((item, index) => (
+                                                    <li key={`missing-skill-${index}`}>{item}</li>
+                                                ))}
+                                            </ul>
+                                        ) : (
+                                            <p>No missing skills found.</p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <h3>Matched Keywords</h3>
+                                        {selectedATSResult.matchedKeywords?.length ? (
+                                            <ul>
+                                                {selectedATSResult.matchedKeywords.map((item, index) => (
+                                                    <li key={`matched-keyword-${index}`}>{item}</li>
+                                                ))}
+                                            </ul>
+                                        ) : (
+                                            <p>No matching keywords found.</p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <h3>Missing Keywords</h3>
+                                        {selectedATSResult.missingKeywords?.length ? (
+                                            <ul>
+                                                {selectedATSResult.missingKeywords.map((item, index) => (
+                                                    <li key={`missing-keyword-${index}`}>{item}</li>
+                                                ))}
+                                            </ul>
+                                        ) : (
+                                            <p>No missing keywords found.</p>
+                                        )}
+                                    </div>
+                                </div>
+                            </section>
+                        )}
+
                         <div className="analysis-score-card">
                             <p>Overall Resume Score</p>
+
                             <h3>{selectedAnalysis.overallScore}/100</h3>
+
                             <div
                                 className="analysis-score-track"
                                 role="progressbar"
                                 aria-label="Resume score"
                                 aria-valuemin={0}
                                 aria-valuemax={100}
-                                aria-valuenow={
-                                    selectedAnalysis.overallScore
-                                }
+                                aria-valuenow={selectedAnalysis.overallScore}
                             >
                                 <div
                                     className="analysis-score-fill"
                                     style={{
-                                        width: `${selectedAnalysis.overallScore}%`,
+                                        width: `${Math.min(
+                                            100,
+                                            Math.max(0, selectedAnalysis.overallScore)
+                                        )}%`,
                                     }}
                                 />
                             </div>
@@ -967,13 +1060,11 @@ function Dashboard() {
                         <div className="analysis-grid">
                             <div className="analysis-result-card">
                                 <h3>Strengths</h3>
-                                {selectedAnalysis.strengths.length ? (
+                                {selectedAnalysis.strengths?.length ? (
                                     <ul>
-                                        {selectedAnalysis.strengths.map(
-                                            (item, index) => (
-                                                <li key={index}>{item}</li>
-                                            )
-                                        )}
+                                        {selectedAnalysis.strengths.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                        ))}
                                     </ul>
                                 ) : (
                                     <p>No strengths were returned.</p>
@@ -982,13 +1073,11 @@ function Dashboard() {
 
                             <div className="analysis-result-card">
                                 <h3>Areas to Improve</h3>
-                                {selectedAnalysis.weaknesses.length ? (
+                                {selectedAnalysis.weaknesses?.length ? (
                                     <ul>
-                                        {selectedAnalysis.weaknesses.map(
-                                            (item, index) => (
-                                                <li key={index}>{item}</li>
-                                            )
-                                        )}
+                                        {selectedAnalysis.weaknesses.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                        ))}
                                     </ul>
                                 ) : (
                                     <p>No weaknesses were returned.</p>
@@ -997,13 +1086,11 @@ function Dashboard() {
 
                             <div className="analysis-result-card">
                                 <h3>Missing Sections</h3>
-                                {selectedAnalysis.missingSections.length ? (
+                                {selectedAnalysis.missingSections?.length ? (
                                     <ul>
-                                        {selectedAnalysis.missingSections.map(
-                                            (item, index) => (
-                                                <li key={index}>{item}</li>
-                                            )
-                                        )}
+                                        {selectedAnalysis.missingSections.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                        ))}
                                     </ul>
                                 ) : (
                                     <p>No missing sections identified.</p>
@@ -1012,13 +1099,11 @@ function Dashboard() {
 
                             <div className="analysis-result-card">
                                 <h3>Skills Found</h3>
-                                {selectedAnalysis.skillsFound.length ? (
+                                {selectedAnalysis.skillsFound?.length ? (
                                     <ul>
-                                        {selectedAnalysis.skillsFound.map(
-                                            (item, index) => (
-                                                <li key={index}>{item}</li>
-                                            )
-                                        )}
+                                        {selectedAnalysis.skillsFound.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                        ))}
                                     </ul>
                                 ) : (
                                     <p>No skills were identified.</p>
@@ -1027,13 +1112,11 @@ function Dashboard() {
 
                             <div className="analysis-result-card">
                                 <h3>Detected Sections</h3>
-                                {selectedAnalysis.detectedSections.length ? (
+                                {selectedAnalysis.detectedSections?.length ? (
                                     <ul>
-                                        {selectedAnalysis.detectedSections.map(
-                                            (item, index) => (
-                                                <li key={index}>{item}</li>
-                                            )
-                                        )}
+                                        {selectedAnalysis.detectedSections.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                        ))}
                                     </ul>
                                 ) : (
                                     <p>No sections were identified.</p>
@@ -1042,13 +1125,11 @@ function Dashboard() {
 
                             <div className="analysis-result-card">
                                 <h3>Suggestions</h3>
-                                {selectedAnalysis.suggestions.length ? (
+                                {selectedAnalysis.suggestions?.length ? (
                                     <ul>
-                                        {selectedAnalysis.suggestions.map(
-                                            (item, index) => (
-                                                <li key={index}>{item}</li>
-                                            )
-                                        )}
+                                        {selectedAnalysis.suggestions.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                        ))}
                                     </ul>
                                 ) : (
                                     <p>No suggestions were returned.</p>
@@ -1056,6 +1137,75 @@ function Dashboard() {
                             </div>
                         </div>
                     </section>
+                )}
+
+                {/* Delete confirmation modal */}
+                {resumeToDelete !== null && (
+                    <div
+                        className="delete-modal-overlay"
+                        onMouseDown={(event) => {
+                            if (
+                                event.target === event.currentTarget &&
+                                deletingResumeId === null
+                            ) {
+                                setResumeToDelete(null);
+                                setDeleteError("");
+                            }
+                        }}
+                    >
+                        <div
+                            className="delete-modal"
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="delete-modal-title"
+                        >
+                            <div className="delete-modal-icon">
+                                <FiTrash2 size={24} />
+                            </div>
+
+                            <h2 id="delete-modal-title">Delete resume?</h2>
+
+                            <p>
+                                Are you sure you want to delete this resume? This action
+                                cannot be undone.
+                            </p>
+
+                            {deleteError && (
+                                <p className="delete-modal-error" role="alert">
+                                    {deleteError}
+                                </p>
+                            )}
+
+                            <div className="delete-modal-actions">
+                                <button
+                                    type="button"
+                                    className="delete-cancel-btn"
+                                    disabled={deletingResumeId !== null}
+                                    onClick={() => {
+                                        setResumeToDelete(null);
+                                        setDeleteError("");
+                                    }}
+                                >
+                                    Cancel
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className="delete-confirm-btn"
+                                    disabled={deletingResumeId !== null}
+                                    onClick={() => {
+                                        if (resumeToDelete !== null) {
+                                            void handleDeleteResume(resumeToDelete);
+                                        }
+                                    }}
+                                >
+                                    {deletingResumeId === resumeToDelete
+                                        ? "Deleting..."
+                                        : "Delete resume"}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 )}
             </main>
         </div>

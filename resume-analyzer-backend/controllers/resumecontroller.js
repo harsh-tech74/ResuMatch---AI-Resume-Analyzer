@@ -1,4 +1,5 @@
 const { PDFParse } = require("pdf-parse");
+const { calculateATSScore } = require("../services/atsScoring");
 const mammoth = require("mammoth");
 const Resume = require("../models/resume");
 const fs = require("fs");
@@ -167,6 +168,7 @@ const deleteResume = async (req, res) => {
     }
 };
 
+
 const analyzeResume = async (req, res) => {
     try {
         const resume = await Resume.findOne({
@@ -182,17 +184,28 @@ const analyzeResume = async (req, res) => {
 
         if (!resume.extractedText || !resume.extractedText.trim()) {
             return res.status(400).json({
-                message: "No extracted text available for analysis"
+                message: "No extracted text available"
             });
         }
 
-        const analysis =  await analyzeResumeText(resume.extractedText);
+        const { jobDescription } = req.body;
+
+        if (!jobDescription || !jobDescription.trim()) {
+            return res.status(400).json({
+                message: "Please provide a job description"
+            });
+        }
+
+        const analysis = await analyzeResumeText(
+            resume.extractedText
+        );
 
         return res.status(200).json({
             message: "Resume analyzed successfully",
             resumeId: resume._id,
             analysis
         });
+
     } catch (error) {
         console.error("Resume analysis error:", error);
 
@@ -201,6 +214,7 @@ const analyzeResume = async (req, res) => {
         });
     }
 };
+
 
 
 module.exports = { uploadResume, getUserResumes, deleteResume, viewResume, analyzeResume };

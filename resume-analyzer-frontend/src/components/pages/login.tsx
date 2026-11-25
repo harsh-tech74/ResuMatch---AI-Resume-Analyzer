@@ -1,8 +1,6 @@
+
 import { useState, type FormEvent } from "react";
 import "./login.css";
-
-import { FcGoogle } from "react-icons/fc";
-import { FaGithub } from "react-icons/fa";
 
 import { Link, useNavigate } from "react-router-dom";
 
@@ -48,13 +46,11 @@ function Login() {
 
             localStorage.setItem("token", data.token);
 
-         
             localStorage.setItem(
                 "user",
                 JSON.stringify(data.user)
             );
 
-          
             navigate("/dashboard");
 
         } catch {
@@ -67,7 +63,6 @@ function Login() {
     return (
         <div className="login-page">
 
-       
             <div className="login-left">
 
                 <div className="logo">
@@ -91,7 +86,6 @@ function Login() {
 
                         <div className="feature">
                             <div className="feature-icon">▥</div>
-
                             <div>
                                 <h3>ATS Score</h3>
                                 <p>
@@ -103,7 +97,6 @@ function Login() {
 
                         <div className="feature">
                             <div className="feature-icon">☆</div>
-
                             <div>
                                 <h3>Skill Analysis</h3>
                                 <p>
@@ -114,7 +107,6 @@ function Login() {
 
                         <div className="feature">
                             <div className="feature-icon">▣</div>
-
                             <div>
                                 <h3>Job Matching</h3>
                                 <p>
@@ -125,7 +117,6 @@ function Login() {
 
                         <div className="feature">
                             <div className="feature-icon">♧</div>
-
                             <div>
                                 <h3>Smart Suggestions</h3>
                                 <p>
@@ -152,7 +143,6 @@ function Login() {
 
                     <form onSubmit={handleSubmit}>
 
-                   
                         <label>Email Address</label>
 
                         <input
@@ -163,17 +153,12 @@ function Login() {
                             required
                         />
 
-             
                         <label>Password</label>
 
                         <div className="password-box">
 
                             <input
-                                type={
-                                    showPassword
-                                        ? "text"
-                                        : "password"
-                                }
+                                type={showPassword ? "text" : "password"}
                                 placeholder="Enter your password"
                                 value={password}
                                 onChange={(e) =>
@@ -196,49 +181,25 @@ function Login() {
                         <div className="forgot-password">
                             Forgot password?
                         </div>
+
                         {error && (
                             <p className="login-error">
                                 {error}
                             </p>
                         )}
 
-                      
                         <button
                             type="submit"
                             className="login-button"
                             disabled={loading}
                         >
-                            {loading
-                                ? "Logging in..."
-                                : "Login"}
+                            {loading ? "Logging in..." : "Login"}
                         </button>
 
                     </form>
 
-          
-                    <div className="divider">
-                        <span>or continue with</span>
-                    </div>
-
-                    
-                    <div className="social-buttons">
-
-                        <button type="button">
-                            <FcGoogle />
-                            Google
-                        </button>
-
-                        <button type="button">
-                            <FaGithub />
-                            GitHub
-                        </button>
-
-                    </div>
-
-                    
                     <p className="signup-text">
                         Don't have an account?{" "}
-
                         <Link
                             to="/register"
                             className="signup-link"
@@ -249,7 +210,6 @@ function Login() {
 
                 </div>
 
-              
                 <div className="security-text">
                     🔒 Your data is secure with us.
                     <br />
