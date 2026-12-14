@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const resumeAnalysisSchema = new mongoose.Schema(
@@ -46,13 +45,15 @@ const resumeAnalysisSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.Mixed,
             required: true,
         },
+
+        aiMatch: {
+            type: mongoose.Schema.Types.Mixed,
+            required: true,
+        },
     },
     {
         timestamps: true,
     }
 );
 
-module.exports = mongoose.model(
-    "ResumeAnalysis",
-    resumeAnalysisSchema
-);
+module.exports = mongoose.model("ResumeAnalysis", resumeAnalysisSchema);

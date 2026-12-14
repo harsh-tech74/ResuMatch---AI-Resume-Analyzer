@@ -1,4 +1,5 @@
 const { PDFParse } = require("pdf-parse");
+
 const { calculateATSScore } = require("../services/atsScoring");
 const mammoth = require("mammoth");
 const Resume = require("../models/resume");
@@ -6,7 +7,11 @@ const fs = require("fs");
 const path = require("path");
 const { createWorker } = require("tesseract.js");
 
-const { analyzeResumeText } = require("../services/resumeAnalysis");
+const ResumeAnalysis = require("../models/resumeAnalysis");
+const {
+    analyzeResumeText,
+    analyzeJobMatch,
+} = require("../services/resumeAnalysisService");
 
 const uploadResume = async (req, res) => {
     try {
@@ -169,52 +174,110 @@ const deleteResume = async (req, res) => {
 };
 
 
+
 const analyzeResume = async (req, res) => {
     try {
         const resume = await Resume.findOne({
             _id: req.params.id,
-            userId: req.user.userId
+            userId: req.user.userId,
         });
 
         if (!resume) {
             return res.status(404).json({
-                message: "Resume not found"
+                message: "Resume not found",
             });
         }
 
         if (!resume.extractedText || !resume.extractedText.trim()) {
             return res.status(400).json({
-                message: "No extracted text available"
+                message: "No extracted text available in this resume",
             });
         }
 
-        const { jobDescription } = req.body;
+        const jobDescription = req.body?.jobDescription;
 
-        if (!jobDescription || !jobDescription.trim()) {
+        if (
+            typeof jobDescription !== "string" ||
+            jobDescription.trim().length < 50 ||
+            jobDescription.trim().split(/\s+/).length < 8
+        ) {
             return res.status(400).json({
-                message: "Please provide a job description"
+                message: "Please enter a complete job description with at least 50 characters and 8 words.",
             });
         }
 
-        const analysis = await analyzeResumeText(
-            resume.extractedText
+        const cleanJobDescription = jobDescription.trim();
+
+        // Calculate rule-based ATS matching.
+        const atsResult = calculateATSScore(
+            resume.extractedText,
+            cleanJobDescription
         );
+
+        // Run resume review and AI job matching.
+        // Both AI functions receive the resume; the matching function
+        // also receives the actual job description.
+        const [analysis, aiMatch] = await Promise.all([
+            analyzeResumeText(resume.extractedText),
+            analyzeJobMatch(
+                resume.extractedText,
+                cleanJobDescription
+            ),
+        ]);
+
+        // Save all results in MongoDB.
+        const history = await ResumeAnalysis.create({
+            userId: req.user.userId,
+            resumeId: resume._id,
+            jobDescription: cleanJobDescription,
+            overallScore: analysis.overallScore,
+            atsScore: atsResult.atsScore,
+            analysis,
+            atsDetails: atsResult,
+            aiMatch,
+        });
 
         return res.status(200).json({
             message: "Resume analyzed successfully",
             resumeId: resume._id,
-            analysis
+            historyId: history._id,
+            analysis,
+            atsResult,
+            aiMatch,
         });
 
     } catch (error) {
         console.error("Resume analysis error:", error);
 
         return res.status(500).json({
-            message: "Failed to analyze resume"
+            message: "Failed to analyze resume",
+            error: error.message,
+        });
+    }
+};
+
+const getAnalysisHistory = async (req, res) => {
+    try {
+        const history = await ResumeAnalysis.find({
+            userId: req.user.userId,
+        })
+            .populate("resumeId", "fileName fileType")
+            .sort({ createdAt: -1 });
+
+        return res.status(200).json({
+            history,
+        });
+    } catch (error) {
+        console.error("Get analysis history error:", error);
+
+        return res.status(500).json({
+            message: "Failed to fetch analysis history",
         });
     }
 };
 
 
 
-module.exports = { uploadResume, getUserResumes, deleteResume, viewResume, analyzeResume };
+
+
+module.exports = { uploadResume, getUserResumes, deleteResume, viewResume, analyzeResume, getAnalysisHistory };

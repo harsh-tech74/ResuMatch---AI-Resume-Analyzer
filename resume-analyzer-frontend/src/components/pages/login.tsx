@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from "react";
 import "./login.css";
 
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 function Login() {
     const [showPassword, setShowPassword] = useState(false);
@@ -200,12 +200,12 @@ function Login() {
 
                     <p className="signup-text">
                         Don't have an account?{" "}
-                        <Link
-                            to="/register"
+                        <a
+                            href="http://localhost:8080/ResuMatch-JSP/register.jsp"
                             className="signup-link"
                         >
                             Sign up
-                        </Link>
+                        </a>
                     </p>
 
                 </div>

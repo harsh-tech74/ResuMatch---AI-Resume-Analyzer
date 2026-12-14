@@ -4,7 +4,7 @@ const skillList = [
     "mongodb", "mysql", "sql", "java", "python", "c++", "c",
     "html", "css", "bootstrap", "tailwind", "redux",
     "spring boot", "spring", "hibernate", "git", "github",
-    "rest api", "rest apis", "api", "machine learning",
+    "rest api", "rest apis", "machine learning",
     "deep learning", "artificial intelligence", "data structures",
     "algorithms", "oop", "data analysis", "pandas", "numpy",
     "tensorflow", "pytorch", "docker", "aws", "linux",
@@ -19,7 +19,9 @@ const stopWords = new Set([
     "job", "role", "work", "working", "team", "using",
     "ability", "required", "requirements", "responsibilities",
     "experience", "candidate", "looking", "strong", "good",
-    "years", "year", "must", "should", "knowledge"
+    "years", "year", "must", "should", "knowledge", "our",
+    "their", "they", "them", "will", "within", "across",
+    "about", "into", "from", "you", "your"
 ]);
 
 function escapeRegex(value) {
@@ -40,25 +42,47 @@ function getKeywords(text) {
 
     return [...new Set(
         words.filter(word =>
-            word.length >= 3 && !stopWords.has(word)
+            word.length >= 2 && !stopWords.has(word)
         )
     )];
 }
 
 function calculateATSScore(resumeText, jobDescription) {
-    if (!resumeText || !jobDescription) {
-        throw new Error("Resume and job description are required");
+    if (
+        typeof resumeText !== "string" ||
+        !resumeText.trim()
+    ) {
+        throw new Error("Resume text is required");
+    }
+
+    if (
+        typeof jobDescription !== "string" ||
+        !jobDescription.trim()
+    ) {
+        const error = new Error("Please provide a job description");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const job = jobDescription.trim().toLowerCase();
+
+    // Reject very short or meaningless job descriptions.
+    const meaningfulWords = getKeywords(job);
+
+    if (job.length < 50 || meaningfulWords.length < 8) {
+        const error = new Error(
+            "Please enter a complete job description with at least 50 characters and 8 meaningful words."
+        );
+        error.statusCode = 400;
+        throw error;
     }
 
     const resume = resumeText.toLowerCase();
-    const job = jobDescription.toLowerCase();
 
-    // Find skills mentioned in the job description
     const requiredSkills = skillList.filter(skill =>
         containsPhrase(job, skill)
     );
 
-    // Find skills present in the resume
     const matchedSkills = requiredSkills.filter(skill =>
         containsPhrase(resume, skill)
     );
@@ -67,15 +91,16 @@ function calculateATSScore(resumeText, jobDescription) {
         !matchedSkills.includes(skill)
     );
 
-    // Remove skill terms from general keyword matching
+    // Exclude recognized skill terms from general keyword matching.
     const skillWords = new Set(
         requiredSkills.flatMap(skill =>
             skill.match(/[a-z0-9]+/g) || []
         )
     );
 
-    const jobKeywords = getKeywords(jobDescription)
-        .filter(word => !skillWords.has(word));
+    const jobKeywords = meaningfulWords.filter(
+        word => !skillWords.has(word)
+    );
 
     const resumeKeywords = new Set(getKeywords(resumeText));
 
@@ -87,7 +112,6 @@ function calculateATSScore(resumeText, jobDescription) {
         !resumeKeywords.has(word)
     );
 
-    // Calculate matching percentages
     const skillPercentage = requiredSkills.length
         ? matchedSkills.length / requiredSkills.length
         : null;
@@ -96,17 +120,19 @@ function calculateATSScore(resumeText, jobDescription) {
         ? matchedKeywords.length / jobKeywords.length
         : null;
 
-    let score;
+    let score = 0;
 
-    if (skillPercentage !== null && keywordPercentage !== null) {
-        score = (skillPercentage * 60) +
-            (keywordPercentage * 40);
+    if (
+        skillPercentage !== null &&
+        keywordPercentage !== null
+    ) {
+        score =
+            skillPercentage * 60 +
+            keywordPercentage * 40;
     } else if (skillPercentage !== null) {
         score = skillPercentage * 100;
     } else if (keywordPercentage !== null) {
         score = keywordPercentage * 100;
-    } else {
-        score = 0;
     }
 
     return {
