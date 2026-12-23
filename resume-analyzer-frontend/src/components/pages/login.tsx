@@ -201,7 +201,7 @@ function Login() {
                     <p className="signup-text">
                         Don't have an account?{" "}
                         <a
-                            href="http://localhost:8080/ResuMatch-JSP/register.jsp"
+                            href="/register"
                             className="signup-link"
                         >
                             Sign up
